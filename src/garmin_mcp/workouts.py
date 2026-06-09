@@ -288,6 +288,7 @@ def _curate_scheduled_workout(scheduled: dict) -> dict:
 
     summary = {
         "date": scheduled.get('scheduleDate'),
+        "scheduled_workout_id": scheduled.get('workoutScheduleId'),
         "workout_uuid": scheduled.get('workoutUuid'),
         "workout_id": scheduled.get('workoutId'),
         "name": scheduled.get('workoutName'),
@@ -917,6 +918,71 @@ def register_tools(app):
                     "workout_id": workout_id,
                     "scheduled_date": calendar_date,
                     "message": f"Error scheduling workout: {str(e)}"
+                })
+
+        total = len(results)
+        succeeded = sum(1 for r in results if r["status"] == "success")
+        return json.dumps({
+            "total": total,
+            "succeeded": succeeded,
+            "failed": total - succeeded,
+            "results": results
+        }, indent=2)
+
+    @app.tool()
+    async def unschedule_workout(scheduled_workout_id: int) -> str:
+        """Remove a scheduled workout from the calendar without deleting the template
+
+        Removes a workout from your Garmin Connect calendar. The workout template
+        remains in your workout library and can be scheduled again later.
+
+        Args:
+            scheduled_workout_id: ID of the scheduled calendar entry (get IDs from
+                get_scheduled_workouts)
+        """
+        try:
+            garmin_client.unschedule_workout(scheduled_workout_id)
+            return json.dumps({
+                "status": "success",
+                "scheduled_workout_id": scheduled_workout_id,
+                "message": (
+                    f"Scheduled workout {scheduled_workout_id} removed from calendar"
+                )
+            }, indent=2)
+        except Exception as e:
+            return json.dumps({
+                "status": "failed",
+                "scheduled_workout_id": scheduled_workout_id,
+                "message": f"Failed to unschedule workout: {str(e)}"
+            }, indent=2)
+
+    @app.tool()
+    async def unschedule_workouts(scheduled_workout_ids: list[int]) -> str:
+        """Remove multiple scheduled workouts from the calendar in a single call
+
+        Removes workouts from your Garmin Connect calendar without deleting the
+        underlying workout templates.
+
+        Args:
+            scheduled_workout_ids: List of scheduled calendar entry IDs to remove
+                (get IDs from get_scheduled_workouts)
+        """
+        results = []
+        for scheduled_workout_id in scheduled_workout_ids:
+            try:
+                garmin_client.unschedule_workout(scheduled_workout_id)
+                results.append({
+                    "status": "success",
+                    "scheduled_workout_id": scheduled_workout_id,
+                    "message": (
+                        f"Scheduled workout {scheduled_workout_id} removed from calendar"
+                    )
+                })
+            except Exception as e:
+                results.append({
+                    "status": "error",
+                    "scheduled_workout_id": scheduled_workout_id,
+                    "message": f"Error unscheduling workout: {str(e)}"
                 })
 
         total = len(results)

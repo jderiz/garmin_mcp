@@ -396,6 +396,7 @@ async def test_get_scheduled_workouts_tool(app_with_workouts, mock_garmin_client
         "data": {
             "workoutScheduleSummariesScalar": [
                 {
+                    "workoutScheduleId": 987654,
                     "workoutUuid": "abc-123-def",
                     "workoutId": 123456,
                     "workoutName": "5K Tempo Run",
@@ -421,6 +422,7 @@ async def test_get_scheduled_workouts_tool(app_with_workouts, mock_garmin_client
     result_data = json_module.loads(result[0][0].text)
     assert result_data["count"] == 1
     workout = result_data["scheduled_workouts"][0]
+    assert workout["scheduled_workout_id"] == 987654
     assert workout["name"] == "5K Tempo Run"
     assert workout["sport"] == "running"
     assert workout["completed"] is False
@@ -763,6 +765,93 @@ async def test_upload_workouts_partial_failure(app_with_workouts, mock_garmin_cl
     assert result_data["results"][1]["status"] == "error"
     assert "API error" in result_data["results"][1]["message"]
     assert result_data["results"][1]["name"] == "Bad Workout"
+
+
+# unschedule_workout tests
+@pytest.mark.asyncio
+async def test_unschedule_workout_success(app_with_workouts, mock_garmin_client):
+    """Test unschedule_workout tool when the library call succeeds"""
+    import json as json_module
+
+    mock_garmin_client.unschedule_workout.return_value = {}
+
+    scheduled_workout_id = 987654
+    result = await app_with_workouts.call_tool(
+        "unschedule_workout",
+        {"scheduled_workout_id": scheduled_workout_id}
+    )
+
+    assert result is not None
+    result_data = json_module.loads(result[0][0].text)
+    assert result_data["status"] == "success"
+    assert result_data["scheduled_workout_id"] == 987654
+    assert "removed from calendar" in result_data["message"]
+    mock_garmin_client.unschedule_workout.assert_called_once_with(scheduled_workout_id)
+
+
+@pytest.mark.asyncio
+async def test_unschedule_workout_failure(app_with_workouts, mock_garmin_client):
+    """Test unschedule_workout tool when the library raises (e.g. 404)"""
+    import json as json_module
+
+    mock_garmin_client.unschedule_workout.side_effect = Exception("API Error 404")
+
+    scheduled_workout_id = 999999
+    result = await app_with_workouts.call_tool(
+        "unschedule_workout",
+        {"scheduled_workout_id": scheduled_workout_id}
+    )
+
+    assert result is not None
+    result_data = json_module.loads(result[0][0].text)
+    assert result_data["status"] == "failed"
+    assert result_data["scheduled_workout_id"] == 999999
+    assert "404" in result_data["message"]
+
+
+@pytest.mark.asyncio
+async def test_unschedule_workouts_multiple(app_with_workouts, mock_garmin_client):
+    """Test unschedule_workouts with multiple scheduled workout IDs"""
+    import json as json_module
+
+    mock_garmin_client.unschedule_workout.return_value = {}
+
+    result = await app_with_workouts.call_tool(
+        "unschedule_workouts",
+        {"scheduled_workout_ids": [111, 222, 333]}
+    )
+
+    assert result is not None
+    result_data = json_module.loads(result[0][0].text)
+    assert result_data["total"] == 3
+    assert result_data["succeeded"] == 3
+    assert result_data["failed"] == 0
+    assert mock_garmin_client.unschedule_workout.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_unschedule_workouts_partial_failure(app_with_workouts, mock_garmin_client):
+    """Test unschedule_workouts when some removals fail"""
+    import json as json_module
+
+    mock_garmin_client.unschedule_workout.side_effect = [
+        {},
+        Exception("API Error 404"),
+    ]
+
+    result = await app_with_workouts.call_tool(
+        "unschedule_workouts",
+        {"scheduled_workout_ids": [111, 999]}
+    )
+
+    assert result is not None
+    result_data = json_module.loads(result[0][0].text)
+    assert result_data["total"] == 2
+    assert result_data["succeeded"] == 1
+    assert result_data["failed"] == 1
+    assert result_data["results"][0]["status"] == "success"
+    assert result_data["results"][1]["status"] == "error"
+    assert "404" in result_data["results"][1]["message"]
 
 
 # schedule_workouts tests
